@@ -9,21 +9,25 @@ ip = "trackingcam3.local"
 port = "1233"
 
 
-def SearchForArucos():
-    client.setDiod(255.0, 0.0, 0.0)
+def SearchForArucos(target_id):
+    client.setDiod(255.0, 0.0, 0.0)  
     aruco_state = True
     while aruco_state:
         errors = client.getArucos()
-        
-        if errors and isinstance(errors, list) and len(errors) > 0:
-            aruco_state = False
-            client.setDiod(0, 255, 0)
-            client.setVelXYYaw(0, 0, 0)
-            print('Маркер найден')
+        print("ARUCO Data:", errors)
+        if isinstance(errors, list): 
+            for marker in errors:
+                if isinstance(marker, dict) and marker.get('id') == target_id:
+                    print(f"Найден маркер с ID={target_id}")
+                    client.setDiod(0, 255, 0) 
+                    client.setVelXYYaw(0, 0, 0)
+                    aruco_state = False
+                    return marker
         else:
-            client.setVelXYYaw(0, 0, -0.5)
-            print('Поиск маркера')
-
+            print("Не найдено ни одного маркера или ошибка данных")
+        client.setVelXYYaw(0, 0, -0.5)
+        time.sleep(0.1)
+    return None
     
 
 
@@ -38,70 +42,49 @@ def AvoidArucoAround(x, y, yaw):
     client.setVelXYYaw(x, y, yaw)
 
 
-def ArucoRegulation():
+def ArucoRegulation(target_id=1):
     client.setDiod(0.0, 255.0, 0.0)
     pid_pitch = PID(1.0, 0.002, 0.2)
     pid_roll = PID(1.0, 0.002, 0.2)
     pid_yaw = PID(0.6, 0.0, 0.5)
 
     distance = 1.0
-
-    pitch_error = 0.0
-    roll_error = 0.0
-    height_error = 0.0
-    yaw_error = 0.0
-
     last_height_regulation_time = 0
-    last_yaw_regulation_time = 0
 
     while True:
         try:
             errors = client.getArucos()
             print("ARUCO Data:", errors)
-            # if errors and isinstance(errors, list) and len(errors) > 0 and isinstance(errors[0], dict):
-            if errors and len(errors) > 0:
-                aruco_data = errors[0]
-                roll_error = aruco_data['pose']['position']['x']
-                distance_to_marker = aruco_data['pose']['position']['z']
-                height_error = aruco_data['pose']['position']['y']
-                yaw_error = aruco_data['pose']['orientation']['z']
 
-                pitch_error = distance_to_marker - distance
-                print(f"Дистанция до маркера: {distance_to_marker}")
-                current_time = time.time()
+            if isinstance(errors, list):
+                found_marker = None
+                for marker in errors:
+                    if isinstance(marker, dict) and marker.get('id') == target_id:
+                        found_marker = marker
+                        break  
 
-                delta_time_height = current_time - last_height_regulation_time
-                delta_time_yaw = current_time - last_yaw_regulation_time
+                if found_marker:
+                    roll_error = found_marker['pose']['position']['x']
+                    pitch_error = found_marker['pose']['position']['z'] - distance
+                    height_error = found_marker['pose']['position']['y']
+                    yaw_error = found_marker['pose']['orientation']['z']
 
-                print(height_error)
-                if abs(height_error) > 0.2 and delta_time_height > 5.0:
-                    print("height correction")
-                    last_height_regulation_time = time.time()
-
-                DefaultRegulation(
-                    pitch_error, roll_error, pid_pitch, pid_roll, yaw_error, pid_yaw
-                )
-                previous_yaw = yaw_error
-
-                if (
-                    abs(height_error) < 0.1
-                    and abs(pitch_error) < 0.15
-                    and abs(roll_error) < 0.15
-                ):
-                    print("Выравнивание произошло успешно")
-                    sucess_flag = 1
-                    break
-
+                    print(f"Дистанция до маркера {target_id}: {found_marker['pose']['position']['z']}")
+                    DefaultRegulation(pitch_error, roll_error, pid_pitch, pid_roll, yaw_error, pid_yaw)
+                    if abs(height_error) < 0.1 and abs(pitch_error) < 0.15 and abs(roll_error) < 0.15:
+                        print(f"Выравнивание по маркеру {target_id} успешно")
+                        break
+                else:
+                    print(f"Маркер {target_id} не виден. Продолжаем поиск...")
+        
+                    DefaultRegulation(0, 0, pid_pitch, pid_roll, 0, pid_yaw)
             else:
-                print("Не вижу Aruco или данные некорректны")
-                DefaultRegulation(
-                    pitch_error, roll_error, pid_pitch, pid_roll, 0, pid_yaw
-                )
-                previous_yaw = yaw_error
-
+                print("Нет данных от ARUCO-камеры")
+                DefaultRegulation(0, 0, pid_pitch, pid_roll, 0, pid_yaw)
         except KeyboardInterrupt:
             print("KeyboardInterrupt detected, landing the drone...")
             break
+    
 
 
 
@@ -156,38 +139,51 @@ def main():
     print("setZeroOdomOpticflow?", client.setZeroOdomOpticflow(), "\n")
 
     # пролёт вперёд
-    print("gotoXYodom?", client.gotoXYodom(1.4, 0), "\n")  # 2.6
-    SearchForArucos()
-    ArucoRegulation()
-    print("setZeroOdomOpticflow?", client.setZeroOdomOpticflow(), "\n")
+    print("gotoXYodom?", client.gotoXYodom(1.3, 0), "\n")  # 2.6
+    print('Поиск маркера с id 22')
+    marker_22 = SearchForArucos(target_id=22)
+    if marker_22:
+        ArucoRegulation()
+        AvoidAruco(0, 1.3)
+    
 
     # пролёт влево
-    AvoidAruco(0, 1.3)  # 2.5
-    SearchForArucos()
-    ArucoRegulation()
-    print("setZeroOdomOpticflow?", client.setZeroOdomOpticflow(), "\n")
+    print('Поиск маркера ID = 16')
+    marker_16 = SearchForArucos(target_id=16)
+    if marker_16:
+        ArucoRegulation(target_id=16)
+        AvoidArucoAround(0, 0, math.pi)
 
-    # разворот
-    AvoidArucoAround(0, 0, math.pi)
 
     # пролёт вперёд
     print("gotoXYodom?", client.gotoXYodom(1.3, 0), "\n")  # 2.5
-    SearchForArucos()
-    ArucoRegulation()
+    # ищем aruco
+    print('Поиск маркера с ID 25')
+    marker_25 = ArucoRegulation(target_id=25)
+    if marker_25:
+        ArucoRegulation(target_id=25)
+        AvoidAruco(0, 1)
+    
+    
+    print('Поиск маркера с ID 19')
+    marker_19 = SearchForArucos(target_id=19)
+    if marker_19:
+        ArucoRegulation(target_id=19)
+        # разворот
+        AvoidArucoAround(0, 0, math.pi)
 
-    # пролёт влево (лицо к нам)
-    AvoidAruco(0, 1)  # 1.2
-    SearchForArucos()
-    ArucoRegulation()
 
-    # разворот
-    AvoidArucoAround(0, 0, math.pi)
-    print("setZeroOdomOpticflow?", client.setZeroOdomOpticflow(), "\n")
     # пролёт вперёд
     print("gotoXYodom?", client.gotoXYodom(1, 0), "\n")  # 1.25
 
-    # посадка
-    print("boarding?", client.boarding(), "\n")
+    print('Поиск маркера с ID 14')
+    marker_14 = SearchForArucos(target_id=14)
+    if marker_14:
+        ArucoRegulation(target_id=14)
+        # посадка
+        print("boarding?", client.boarding(), "\n")
+    
+    
     print("disconnected?", client.disconnect(), "\n")
 
 
