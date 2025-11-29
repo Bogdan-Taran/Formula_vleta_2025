@@ -26,7 +26,7 @@ def SearchForArucos(target_id):
         else:
             print("Не найдено ни одного маркера или ошибка данных")
         client.setVelXYYaw(0, 0, -0.5)
-        time.sleep(0.1)
+        time.sleep(1)
     return None
     
 
@@ -183,7 +183,7 @@ def main():
         # посадка
         print("boarding?", client.boarding(), "\n")
     
-    
+
     print("disconnected?", client.disconnect(), "\n")
 
 
